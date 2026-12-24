@@ -24,7 +24,7 @@ class GlobalExceptionHandlerTest {
     void businessExceptionReturnsProblemJson() throws Exception {
         mockMvc.perform(get("/infra/business"))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value("urn:problem:hello-service:invalid-parameter"))
                 .andExpect(jsonPath("$.title").value("Invalid Request Parameter"))
                 .andExpect(jsonPath("$.status").value(400))
@@ -38,7 +38,7 @@ class GlobalExceptionHandlerTest {
     void unexpectedExceptionDoesNotLeakStackTrace() throws Exception {
         mockMvc.perform(get("/infra/unexpected"))
                 .andExpect(status().isInternalServerError())
-                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value("urn:problem:hello-service:internal-server-error"))
                 .andExpect(jsonPath("$.status").value(500))
                 .andExpect(jsonPath("$.detail").value("An unexpected error occurred"))

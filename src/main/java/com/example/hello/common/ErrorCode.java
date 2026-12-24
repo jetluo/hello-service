@@ -5,6 +5,7 @@ public enum ErrorCode {
 
     INVALID_PARAMETER(400, "invalid-parameter", "Invalid Request Parameter"),
     UNAUTHORIZED(401, "unauthorized", "Unauthorized"),
+    FORBIDDEN(403, "forbidden", "Forbidden"),
     NOT_FOUND(404, "not-found", "Not Found"),
     METHOD_NOT_ALLOWED(405, "method-not-allowed", "Method Not Allowed"),
     INTERNAL_SERVER_ERROR(500, "internal-server-error", "Internal Server Error");

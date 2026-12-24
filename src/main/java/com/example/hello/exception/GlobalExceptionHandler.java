@@ -24,7 +24,7 @@ import javax.validation.ConstraintViolationException;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
-    private static final MediaType PROBLEM_JSON = MediaType.parseMediaType("application/problem+json");
+    private static final MediaType PROBLEM_JSON = MediaType.parseMediaType("application/problem+json;charset=UTF-8");
     private static final String BAD_REQUEST_DETAIL = "Invalid request parameter";
     private static final String INTERNAL_ERROR_DETAIL = "An unexpected error occurred";
 

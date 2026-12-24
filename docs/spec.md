@@ -2,8 +2,8 @@
 
 | 项 | 值 |
 | --- | --- |
-| 文档版本 | 1.0.0 |
-| 状态 | 已确认，可进入实现阶段 |
+| 文档版本 | 1.1.0 |
+| 状态 | 已确认；v1.1 扩展登录模块（见附录 A） |
 | 创建日期 | 2026-12-23 |
 | 技术基线 | Java 8（JDK 8）+ Spring Boot 2.7.x + Maven 3.8+ |
 | 交付形态 | 可执行 JAR（本机运行） |
@@ -42,9 +42,9 @@
 
 ### 2.2 非目标（Out of Scope）
 
-- 数据库、消息队列、缓存及任何外部中间件（**纯无状态服务**）
+- 数据库、消息队列、缓存及任何外部中间件（v1.0.0 基线为**纯无状态服务**；H2 由附录 A 引入）
 - 分布式链路追踪（OpenTelemetry / Jaeger / Tempo）——本期仅做日志级 requestId 关联
-- JWT / OAuth2 / 用户体系与权限模型
+- JWT / OAuth2 / 用户体系与权限模型（v1.0.0 基线不含；附录 A 引入 Spring Security + Session 基础登录）
 - Docker 镜像、Kubernetes 清单、CI/CD 平台配置
 - 完整上下文集成测试（`@SpringBootTest`）、契约测试、压测脚本交付
 - 国际化、限流、熔断、配置中心、服务注册发现
@@ -121,7 +121,8 @@
 | HTTP | `type` 后缀 | `title` | 触发条件 | `detail` 策略 |
 | --- | --- | --- | --- | --- |
 | 400 | `invalid-parameter` | Invalid Request Parameter | `name` 校验失败（空串/空白/长度越界/非法字符）；`ConstraintViolationException`、`MethodArgumentTypeMismatchException` | 返回可读字段级提示，不回显原始输入 |
-| 401 | `unauthorized` | Unauthorized | 缺失或错误的 `X-API-Key` | 固定文案 `Missing or invalid API key` |
+| 401 | `unauthorized` | Unauthorized | 缺失或错误的 `X-API-Key`；未登录访问受保护资源；登录用户名或密码错误 | 固定文案 `Authentication required` / `Invalid username or password` |
+| 403 | `forbidden` | Forbidden | CSRF Token 缺失或不匹配；已登录但权限不足 | 固定文案 `Access denied` |
 | 404 | `not-found` | Not Found | 路径不存在（`NoHandlerFoundException`） | 固定文案 `Resource not found` |
 | 405 | `method-not-allowed` | Method Not Allowed | HTTP 方法不支持（`HttpRequestMethodNotSupportedException`） | 固定文案 `HTTP method not supported` |
 | 500 | `internal-server-error` | Internal Server Error | 未捕获异常 | 固定文案 `An unexpected error occurred`；**严禁泄露堆栈、SQL、密钥** |
@@ -268,3 +269,43 @@ curl -i "http://localhost:8080/api/v1/hello"                          # 期望 4
   3. 执行 8.2 健康检查与冒烟验证，确认 200 / 400 / 401 行为恢复
 - **回滚代价**：服务完全无状态、无数据库与 Schema 变更，**无需数据迁移，RTO < 1 分钟**
 - **水平扩展**：因无状态，可直接启动多实例并前置负载均衡；实例间仅需保持 `HELLO_API_KEY` 一致
+
+---
+
+## 附录 A：登录模块扩展（v1.1.0）
+
+### A.1 范围与选型
+
+| 维度 | 方案 |
+| --- | --- |
+| 数据库 | H2 内存库 `jdbc:h2:mem:hellodb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE`，`schema.sql` + `data.sql` 初始化，JPA `ddl-auto: none` |
+| 安全框架 | Spring Security 5.7 + HttpSession + BCrypt（strength 10）+ Cookie CSRF Token（`CookieCsrfTokenRepository.withHttpOnlyFalse()`） |
+| 页面 | Vue 3 CDN 单页（`/login.html`、`/index.html`），零构建；`WebConfig` 精确映射静态页，保持 `add-mappings: false` 以维持 404 problem+json |
+| 契约共存 | 登录模块与 `X-API-Key` 机制独立；`/actuator/health` 仍免鉴权 |
+
+### A.2 数据模型
+
+`users` 表：`id BIGINT IDENTITY PK`、`username VARCHAR(64) UNIQUE`、`password_hash VARCHAR(255)`、`display_name VARCHAR(64)`、`enabled BOOLEAN`。
+
+默认演示账号 `admin` / `Admin@123`（BCrypt 哈希存于 `data.sql`，生产环境必须替换或移除）。
+
+### A.3 接口契约
+
+| 方法 | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/auth/csrf` | 公开 | 注入 `CsrfToken` 触发写入 `XSRF-TOKEN` Cookie（Security 5.7 对 GET 不主动写 Cookie） |
+| POST | `/api/auth/login` | CSRF | 请求 `{"username":"...","password":"..."}`；200 响应 `{username, displayName, message, requestId, timestamp}`；错误 400 / 401 |
+| GET | `/api/auth/me` | Session | 200 返回当前登录用户 `LoginResponse` |
+| POST | `/api/auth/logout` | Session + CSRF | 200 `{"message":"Logged out", ...}`，Session 立即失效 |
+| GET | `/login.html` | 公开 | Vue 3 登录页 |
+| GET | `/index.html` | Session | Vue 3 首页；未登录返回 401 problem+json，前端跳转 `/login.html` |
+
+CSRF 约定：从 Cookie `XSRF-TOKEN` 读取并以请求头 `X-XSRF-TOKEN` 回传；缺失或不匹配返回 403 `forbidden`。
+
+### A.4 安全与已知限制
+
+- H2 控制台默认关闭（`/h2-console`）；如需开启须限制访问来源并叠加鉴权
+- 内存数据库重启即重置；默认账号仅用于本地演示，不得带入生产
+- Vue 运行时依赖 unpkg CDN，离线环境需替换为本地 `vue.global.prod.js`
+- Session 未配置集群共享，多实例部署需粘性会话或外置 Session 存储
+- 登录模块使用 `@SpringBootTest` + MockMvc 集成测试（7 个用例），与原有切片测试合计 10 个用例
