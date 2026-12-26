@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>首页 - hello-service</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+           background: #f4f6f9; color: #1f2937; }
+    .card { width: 420px; padding: 32px; background: #fff; border-radius: 10px;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, .08); }
+    h1 { margin: 0 0 16px; font-size: 22px; font-weight: 600; }
+    .row { margin: 8px 0; font-size: 14px; color: #374151; }
+    .row span { color: #6b7280; margin-right: 8px; }
+    .error { margin: 12px 0; padding: 10px 12px; border-radius: 6px; background: #fef2f2;
+             color: #b91c1c; font-size: 13px; }
+    button { margin-top: 24px; width: 100%; padding: 10px; border: 0; border-radius: 6px;
+             background: #dc2626; color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+<div id="app" class="card">
+  <h1>登录成功</h1>
+  <div v-if="error" class="error" role="alert">{{ error }}</div>
+  <div class="row"><span>用户名：</span>{{ user.username }}</div>
+  <div class="row"><span>显示名：</span>{{ user.displayName }}</div>
+  <div class="row"><span>会话：</span>HttpSession</div>
+  <button type="button" :disabled="loading" @click="logout">{{ loading ? '退出中...' : '退出登录' }}</button>
+</div>
+<script>
+  function getCookie(name) {
+    const prefix = name + '=';
+    const parts = document.cookie ? document.cookie.split(';') : [];
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        return decodeURIComponent(trimmed.substring(prefix.length));
+      }
+    }
+    return '';
+  }
+
+  Vue.createApp({
+    data() {
+      return { user: { username: '', displayName: '' }, error: '', loading: false };
+    },
+    mounted() {
+      this.ensureCsrfCookie().then(() => this.loadMe());
+    },
+    methods: {
+      async ensureCsrfCookie() {
+        if (!getCookie('XSRF-TOKEN')) {
+          await fetch('/api/auth/csrf', { credentials: 'same-origin' });
+        }
+      },
+      async loadMe() {
+        try {
+          const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
+          if (response.status === 401) {
+            window.location.replace('/login.html');
+            return;
+          }
+          if (!response.ok) {
+            this.error = '加载用户信息失败';
+            return;
+          }
+          this.user = await response.json();
+        } catch (e) {
+          this.error = '网络异常，请稍后重试';
+        }
+      },
+      async logout() {
+        this.error = '';
+        this.loading = true;
+        try {
+          await this.ensureCsrfCookie();
+          await fetch('/api/auth/logout', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-XSRF-TOKEN': getCookie('XSRF-TOKEN') }
+          });
+          window.location.replace('/login.html');
+        } catch (e) {
+          this.error = '退出失败，请稍后重试';
+        } finally {
+          this.loading = false;
+        }
+      }
+    }
+  }).mount('#app');
+</script>
+</body>
+</html>
